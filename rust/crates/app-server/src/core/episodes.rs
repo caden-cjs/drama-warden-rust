@@ -12,7 +12,9 @@ pub enum EpisodeError {
     Invalid(&'static str),
     NotFound(&'static str),
     Unavailable,
+    Unsupported(&'static str),
     Database(sqlx::Error),
+    Provider(crate::plugins::PluginFailure),
 }
 
 impl IntoResponse for EpisodeError {
@@ -25,6 +27,12 @@ impl IntoResponse for EpisodeError {
                 "storage_provider_unavailable",
                 "storage provider is not enabled",
             ),
+            Self::Unsupported(code) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                code,
+                "storage provider does not support directory creation",
+            ),
+            Self::Provider(error) => return error.into_response(),
             Self::Database(error) => {
                 tracing::error!(error = %error, "episode catalog operation failed");
                 (
@@ -49,6 +57,54 @@ pub struct CreateStorage {
     pub root_path: String,
     pub local_path: Option<String>,
     pub enabled: Option<bool>,
+}
+
+pub fn normalize_storage_input(mut input: CreateStorage) -> Result<CreateStorage, EpisodeError> {
+    input.provider_id = input.provider_id.trim().to_owned();
+    input.root_path = input.root_path.trim().to_owned();
+    input.local_path = input
+        .local_path
+        .take()
+        .map(|path| path.trim().to_owned())
+        .filter(|path| !path.is_empty());
+
+    let provider_id = input.provider_id.as_str();
+    if provider_id.len() < 2
+        || provider_id.len() > 64
+        || !provider_id.as_bytes()[0].is_ascii_lowercase()
+        || !provider_id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return Err(EpisodeError::Invalid("invalid_provider_id"));
+    }
+    if input.root_path.is_empty() || input.root_path.len() > 600 || input.root_path.contains('\0') {
+        return Err(EpisodeError::Invalid("invalid_root_path"));
+    }
+    if provider_id == "local-storage" {
+        let segments = input
+            .root_path
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        if !input.root_path.starts_with('/')
+            || input.root_path.contains('\\')
+            || segments.is_empty()
+            || segments.iter().any(|part| *part == "." || *part == "..")
+        {
+            return Err(EpisodeError::Invalid("invalid_root_path"));
+        }
+        input.root_path = format!("/{}", segments.join("/"));
+    }
+    if input
+        .local_path
+        .as_deref()
+        .is_some_and(|path| path.len() > 1024 || path.contains('\0'))
+    {
+        return Err(EpisodeError::Invalid("invalid_local_path"));
+    }
+
+    Ok(input)
 }
 
 #[derive(Debug, Serialize)]
@@ -183,45 +239,13 @@ pub async fn create_storage(
     input: CreateStorage,
     mysql: bool,
 ) -> Result<Storage, EpisodeError> {
-    let provider_id = input.provider_id.trim();
-    let mut root_path = input.root_path.trim().to_owned();
-    let local_path = input
-        .local_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
     if show_id <= 0 {
         return Err(EpisodeError::Invalid("invalid_show_id"));
     }
-    if provider_id.len() < 2
-        || provider_id.len() > 64
-        || !provider_id.as_bytes()[0].is_ascii_lowercase()
-        || !provider_id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    {
-        return Err(EpisodeError::Invalid("invalid_provider_id"));
-    }
-    if root_path.is_empty() || root_path.len() > 600 || root_path.contains('\0') {
-        return Err(EpisodeError::Invalid("invalid_root_path"));
-    }
-    if provider_id == "local-storage" {
-        let segments = root_path
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>();
-        if !root_path.starts_with('/')
-            || root_path.contains('\\')
-            || segments.is_empty()
-            || segments.iter().any(|part| *part == "." || *part == "..")
-        {
-            return Err(EpisodeError::Invalid("invalid_root_path"));
-        }
-        root_path = format!("/{}", segments.join("/"));
-    }
-    if local_path.is_some_and(|path| path.len() > 1024 || path.contains('\0')) {
-        return Err(EpisodeError::Invalid("invalid_local_path"));
-    }
+    let input = normalize_storage_input(input)?;
+    let provider_id = input.provider_id.as_str();
+    let root_path = input.root_path.as_str();
+    let local_path = input.local_path.as_deref();
     let upsert = if mysql {
         "INSERT INTO show_storage (show_id, provider_id, root_path, local_path, enabled) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE local_path = COALESCE(VALUES(local_path), show_storage.local_path), enabled = VALUES(enabled), updated_at = CURRENT_TIMESTAMP(3)"
     } else {
@@ -230,7 +254,7 @@ pub async fn create_storage(
     sqlx::query(upsert)
         .bind(show_id)
         .bind(provider_id)
-        .bind(&root_path)
+        .bind(root_path)
         .bind(local_path)
         .bind(i64::from(input.enabled != Some(false)))
         .execute(pool)

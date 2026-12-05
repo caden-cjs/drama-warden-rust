@@ -66,7 +66,9 @@ function categoryLabel(show) {
   return ({ tv: '电视剧', anime: '动漫', variety: '综艺' })[show.category] || mediaTypeLabel(show.mediaType);
 }
 const storagePlugins = computed(() => plugins.value.filter((plugin) =>
-  plugin.enabled && (plugin.storageContract || plugin.capabilities?.includes('listSharedFiles'))));
+  plugin.enabled
+    && (plugin.storageContract || plugin.capabilities?.includes('listSharedFiles'))
+    && plugin.capabilities?.includes('mkdir')));
 const discoveryStorage = computed(() => detail.value?.storages.find((storage) => storage.enabled) || null);
 const catalogStorages = computed(() => detail.value?.storages || []);
 const catalogSummary = computed(() => {
@@ -291,9 +293,14 @@ async function addStorage() {
     });
     showStorageModal.value = false;
     await refreshDetail();
-    notify('存储位置已保存。');
+    notify('存储目录已准备并保存。');
   } catch (error) {
-    notify(errorMessage(error), 'error');
+    const message = error?.code === 'QUARK_AUTH_FAILED'
+      ? '夸克授权已失效，请在插件管理页重新完成授权后再创建目录。'
+      : error?.code === 'PAN115_AUTH_FAILED'
+        ? '115 授权已失效，请在插件管理页重新完成授权后再创建目录。'
+        : errorMessage(error);
+    notify(`创建存储目录失败：${message}`, 'error');
   } finally {
     linkingStorage.value = false;
   }
@@ -312,7 +319,7 @@ async function scanStorage(storage) {
       : error?.code === 'QUARK_LIST_FAILED'
         ? '夸克目录读取失败，请在插件管理页检查授权状态和 CLI 配置后重新扫描。'
       : error?.code === 'STORAGE_PATH_NOT_FOUND'
-        ? `${storage.providerId === 'pan115' ? '115' : '网盘'}目录不存在：${storage.rootPath}。请改为网盘中实际存在的目录路径后重新扫描。`
+        ? `${storage.providerId === 'pan115' ? '115' : '网盘'}目录不存在：${storage.rootPath}。重新保存该存储位置即可自动创建目录。`
         : error?.code === 'PAN115_CLI_UNAVAILABLE'
           ? '115 CLI 不可用，请检查本机 115 CLI 安装和配置路径。'
           : errorMessage(error);
@@ -523,7 +530,7 @@ onMounted(load);
       </div>
 
       <div v-if="showStorageModal" class="modal-backdrop nested-backdrop" @click.self="showStorageModal = false">
-        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="storage-title"><div class="modal-heading"><div><span class="modal-kicker">{{ detail?.show.name }} / 存储</span><h2 id="storage-title">添加媒体库位置</h2><p>位置使用对应存储插件的路径语义。</p></div><n-button class="icon-button" attr-type="button" aria-label="关闭" @click="showStorageModal = false">×</n-button></div><form class="form-stack" @submit.prevent="addStorage"><label class="field"><span>存储插件</span><n-select v-model:value="storageForm.providerId" :options="storagePlugins.map((plugin) => ({ label: providerTitle(plugin), value: plugin.id }))" /></label><label class="field"><span>目录路径</span><n-input v-model:value="storageForm.rootPath" placeholder="/shows/节目名" :input-props="{ required: true, maxlength: 600 }" /><small v-if="storageForm.providerId === 'local-storage'">本地存储要求以 / 开头，并且不能是根目录。</small></label><div class="modal-actions"><n-button class="button button-quiet" attr-type="button" @click="showStorageModal = false">取消</n-button><n-button class="button button-primary" attr-type="submit" :disabled="linkingStorage">{{ linkingStorage ? '保存中…' : '保存位置' }}</n-button></div></form></section>
+        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="storage-title"><div class="modal-heading"><div><span class="modal-kicker">{{ detail?.show.name }} / 存储</span><h2 id="storage-title">添加媒体库位置</h2><p>保存时会通过存储插件自动创建目录和缺失的父目录。</p></div><n-button class="icon-button" attr-type="button" aria-label="关闭" @click="showStorageModal = false">×</n-button></div><form class="form-stack" @submit.prevent="addStorage"><label class="field"><span>存储插件</span><n-select v-model:value="storageForm.providerId" :options="storagePlugins.map((plugin) => ({ label: providerTitle(plugin), value: plugin.id }))" /></label><label class="field"><span>目录路径</span><n-input v-model:value="storageForm.rootPath" placeholder="/shows/节目名" :input-props="{ required: true, maxlength: 600 }" /><small v-if="storageForm.providerId === 'local-storage'">本地存储要求以 / 开头，并且不能是根目录。</small></label><div class="modal-actions"><n-button class="button button-quiet" attr-type="button" @click="showStorageModal = false">取消</n-button><n-button class="button button-primary" attr-type="submit" :disabled="linkingStorage">{{ linkingStorage ? '保存中…' : '保存位置' }}</n-button></div></form></section>
       </div>
     </Teleport>
   </div>
