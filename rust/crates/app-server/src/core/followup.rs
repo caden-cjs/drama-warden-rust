@@ -419,6 +419,15 @@ async fn process_inner(
         plugins,
         &provider_id,
         "mkdir",
+        json!({"path":storage.root_path}),
+        event,
+        context,
+    )
+    .await?;
+    invoke(
+        plugins,
+        &provider_id,
+        "mkdir",
         json!({"path":destination_path}),
         event,
         context,
@@ -822,6 +831,16 @@ pub async fn recover_event(
         .map_err(recovery_error)?;
     let mut files;
     if input.action == "complete" && plugin.capabilities.iter().any(|name| name == "mkdir") {
+        invoke(
+            plugins,
+            &provider_id,
+            "mkdir",
+            json!({"path":storage.root_path}),
+            &work,
+            &context,
+        )
+        .await
+        .map_err(|_| recovery_error("recovery_plugin_failed"))?;
         invoke(
             plugins,
             &provider_id,

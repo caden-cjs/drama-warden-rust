@@ -263,29 +263,9 @@ async fn create_show_storage(
                 .iter()
                 .any(|capability| capability == "listSharedFiles")
     });
-    let Some(provider) = provider else {
+    let Some(_provider) = provider else {
         return Err(core::episodes::EpisodeError::Unavailable);
     };
-    if !provider
-        .capabilities
-        .iter()
-        .any(|capability| capability == "mkdir")
-    {
-        return Err(core::episodes::EpisodeError::Unsupported(
-            "storage_directory_creation_unsupported",
-        ));
-    }
-    state
-        .plugins
-        .invoke(
-            provider_id,
-            "mkdir",
-            serde_json::json!({"path":input.root_path}),
-            "http-api",
-            None,
-        )
-        .await
-        .map_err(core::episodes::EpisodeError::Provider)?;
     let storage = core::episodes::create_storage(
         &state.database.pool,
         show_id,
@@ -1228,11 +1208,9 @@ fn show_error_code(error: &core::shows::ShowError) -> &'static str {
 fn episode_error_code(error: &core::episodes::EpisodeError) -> &str {
     match error {
         core::episodes::EpisodeError::Invalid(code)
-        | core::episodes::EpisodeError::NotFound(code)
-        | core::episodes::EpisodeError::Unsupported(code) => code,
+        | core::episodes::EpisodeError::NotFound(code) => code,
         core::episodes::EpisodeError::Unavailable => "storage_provider_unavailable",
         core::episodes::EpisodeError::Database(_) => "database_error",
-        core::episodes::EpisodeError::Provider(error) => error.code.as_str(),
     }
 }
 

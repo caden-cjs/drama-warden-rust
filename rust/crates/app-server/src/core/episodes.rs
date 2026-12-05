@@ -12,9 +12,7 @@ pub enum EpisodeError {
     Invalid(&'static str),
     NotFound(&'static str),
     Unavailable,
-    Unsupported(&'static str),
     Database(sqlx::Error),
-    Provider(crate::plugins::PluginFailure),
 }
 
 impl IntoResponse for EpisodeError {
@@ -27,12 +25,6 @@ impl IntoResponse for EpisodeError {
                 "storage_provider_unavailable",
                 "storage provider is not enabled",
             ),
-            Self::Unsupported(code) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                code,
-                "storage provider does not support directory creation",
-            ),
-            Self::Provider(error) => return error.into_response(),
             Self::Database(error) => {
                 tracing::error!(error = %error, "episode catalog operation failed");
                 (

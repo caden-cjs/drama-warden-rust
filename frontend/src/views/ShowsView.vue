@@ -293,14 +293,10 @@ async function addStorage() {
     });
     showStorageModal.value = false;
     await refreshDetail();
-    notify('存储目录已准备并保存。');
+    notify('存储位置已保存；首次转存时会自动创建节目目录和季目录。');
   } catch (error) {
-    const message = error?.code === 'QUARK_AUTH_FAILED'
-      ? '夸克授权已失效，请在插件管理页重新完成授权后再创建目录。'
-      : error?.code === 'PAN115_AUTH_FAILED'
-        ? '115 授权已失效，请在插件管理页重新完成授权后再创建目录。'
-        : errorMessage(error);
-    notify(`创建存储目录失败：${message}`, 'error');
+    const message = errorMessage(error);
+    notify(`保存存储位置失败：${message}`, 'error');
   } finally {
     linkingStorage.value = false;
   }
@@ -319,7 +315,7 @@ async function scanStorage(storage) {
       : error?.code === 'QUARK_LIST_FAILED'
         ? '夸克目录读取失败，请在插件管理页检查授权状态和 CLI 配置后重新扫描。'
       : error?.code === 'STORAGE_PATH_NOT_FOUND'
-        ? `${storage.providerId === 'pan115' ? '115' : '网盘'}目录不存在：${storage.rootPath}。重新保存该存储位置即可自动创建目录。`
+        ? `目录尚不存在：${storage.rootPath}。确认路径无误后，首次成功转存会自动创建。`
         : error?.code === 'PAN115_CLI_UNAVAILABLE'
           ? '115 CLI 不可用，请检查本机 115 CLI 安装和配置路径。'
           : errorMessage(error);
@@ -371,7 +367,7 @@ function previewFailureLabel(code) {
     QUARK_SHARE_UNAVAILABLE: '这个夸克分享链接已失效或不可访问，请换一个候选。',
     QUARK_SHARE_PASSCODE_INVALID: '这个夸克分享的提取码缺失或不正确。',
     QUARK_SHARE_RATE_LIMITED: '夸克暂时限制了分享查询，请稍后重试。',
-    STORAGE_PATH_NOT_FOUND: '网盘目录不存在，请检查当前存储位置配置。',
+    STORAGE_PATH_NOT_FOUND: '分享目录不存在或暂时无法访问，请检查分享链接和账号授权。',
   })[code] || null;
 }
 
@@ -530,7 +526,7 @@ onMounted(load);
       </div>
 
       <div v-if="showStorageModal" class="modal-backdrop nested-backdrop" @click.self="showStorageModal = false">
-        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="storage-title"><div class="modal-heading"><div><span class="modal-kicker">{{ detail?.show.name }} / 存储</span><h2 id="storage-title">添加媒体库位置</h2><p>保存时会通过存储插件自动创建目录和缺失的父目录。</p></div><n-button class="icon-button" attr-type="button" aria-label="关闭" @click="showStorageModal = false">×</n-button></div><form class="form-stack" @submit.prevent="addStorage"><label class="field"><span>存储插件</span><n-select v-model:value="storageForm.providerId" :options="storagePlugins.map((plugin) => ({ label: providerTitle(plugin), value: plugin.id }))" /></label><label class="field"><span>目录路径</span><n-input v-model:value="storageForm.rootPath" placeholder="/shows/节目名" :input-props="{ required: true, maxlength: 600 }" /><small v-if="storageForm.providerId === 'local-storage'">本地存储要求以 / 开头，并且不能是根目录。</small></label><div class="modal-actions"><n-button class="button button-quiet" attr-type="button" @click="showStorageModal = false">取消</n-button><n-button class="button button-primary" attr-type="submit" :disabled="linkingStorage">{{ linkingStorage ? '保存中…' : '保存位置' }}</n-button></div></form></section>
+        <section class="modal" role="dialog" aria-modal="true" aria-labelledby="storage-title"><div class="modal-heading"><div><span class="modal-kicker">{{ detail?.show.name }} / 存储</span><h2 id="storage-title">添加媒体库位置</h2><p>先保存目标路径；首次转存剧集时，程序会自动创建节目根目录和季目录。</p></div><n-button class="icon-button" attr-type="button" aria-label="关闭" @click="showStorageModal = false">×</n-button></div><form class="form-stack" @submit.prevent="addStorage"><label class="field"><span>存储插件</span><n-select v-model:value="storageForm.providerId" :options="storagePlugins.map((plugin) => ({ label: providerTitle(plugin), value: plugin.id }))" /></label><label class="field"><span>目录路径</span><n-input v-model:value="storageForm.rootPath" placeholder="/shows/节目名" :input-props="{ required: true, maxlength: 600 }" /><small v-if="storageForm.providerId === 'local-storage'">本地存储要求以 / 开头，并且不能是根目录。</small></label><div class="modal-actions"><n-button class="button button-quiet" attr-type="button" @click="showStorageModal = false">取消</n-button><n-button class="button button-primary" attr-type="submit" :disabled="linkingStorage">{{ linkingStorage ? '保存中…' : '保存位置' }}</n-button></div></form></section>
       </div>
     </Teleport>
   </div>
